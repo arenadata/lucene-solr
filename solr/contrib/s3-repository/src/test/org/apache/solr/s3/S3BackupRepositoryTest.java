@@ -18,7 +18,6 @@ package org.apache.solr.s3;
 
 import static org.apache.solr.s3.S3BackupRepository.S3_SCHEME;
 
-import com.adobe.testing.s3mock.junit4.S3MockRule;
 import com.google.common.base.Strings;
 import java.io.File;
 import java.io.IOException;
@@ -55,12 +54,7 @@ public class S3BackupRepositoryTest extends AbstractBackupRepositoryTest {
   @Rule public TemporaryFolder temporaryFolder = new TemporaryFolder();
 
   @ClassRule
-  public static final S3MockRule S3_MOCK_RULE =
-      S3MockRule.builder().silent().withInitialBuckets(BUCKET_NAME)
-          .withProperty("spring.autoconfigure.exclude", "org.springframework.boot.autoconfigure.solr.SolrAutoConfiguration")
-          .withProperty("spring.jmx.enabled", "false")
-          .withProperty("server.jetty.threads.idle-timeout", "3s")
-          .build();
+  public static final S3MockTestRule S3_MOCK_RULE = new S3MockTestRule(BUCKET_NAME, "3s");
 
   @BeforeClass
   public static void setupProperties() {

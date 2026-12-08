@@ -34,17 +34,30 @@
     <dependency org="software.amazon.awssdk" name="aws-core" rev="${/software.amazon.awssdk/aws-core}" conf="compile"/>
     <dependency org="software.amazon.awssdk" name="aws-query-protocol" rev="${/software.amazon.awssdk/aws-query-protocol}" conf="compile"/>
     <dependency org="software.amazon.awssdk" name="aws-xml-protocol" rev="${/software.amazon.awssdk/aws-xml-protocol}" conf="compile"/>
+    <dependency org="software.amazon.awssdk" name="checksums" rev="${/software.amazon.awssdk/checksums}" conf="compile"/>
+    <dependency org="software.amazon.awssdk" name="checksums-spi" rev="${/software.amazon.awssdk/checksums-spi}" conf="compile"/>
+    <dependency org="software.amazon.awssdk" name="crt-core" rev="${/software.amazon.awssdk/crt-core}" conf="compile"/>
+    <dependency org="software.amazon.awssdk" name="endpoints-spi" rev="${/software.amazon.awssdk/endpoints-spi}" conf="compile"/>
+    <dependency org="software.amazon.awssdk" name="http-auth" rev="${/software.amazon.awssdk/http-auth}" conf="compile"/>
+    <dependency org="software.amazon.awssdk" name="http-auth-aws" rev="${/software.amazon.awssdk/http-auth-aws}" conf="compile"/>
+    <dependency org="software.amazon.awssdk" name="http-auth-aws-eventstream" rev="${/software.amazon.awssdk/http-auth-aws-eventstream}" conf="compile"/>
+    <dependency org="software.amazon.awssdk" name="http-auth-spi" rev="${/software.amazon.awssdk/http-auth-spi}" conf="compile"/>
     <dependency org="software.amazon.awssdk" name="http-client-spi" rev="${/software.amazon.awssdk/http-client-spi}" conf="compile"/>
+    <dependency org="software.amazon.awssdk" name="identity-spi" rev="${/software.amazon.awssdk/identity-spi}" conf="compile"/>
     <dependency org="software.amazon.awssdk" name="json-utils" rev="${/software.amazon.awssdk/json-utils}" conf="compile"/>
     <dependency org="software.amazon.awssdk" name="metrics-spi" rev="${/software.amazon.awssdk/metrics-spi}" conf="compile"/>
     <dependency org="software.amazon.awssdk" name="profiles" rev="${/software.amazon.awssdk/profiles}" conf="compile"/>
     <dependency org="software.amazon.awssdk" name="protocol-core" rev="${/software.amazon.awssdk/protocol-core}" conf="compile"/>
     <dependency org="software.amazon.awssdk" name="regions" rev="${/software.amazon.awssdk/regions}" conf="compile"/>
+    <dependency org="software.amazon.awssdk" name="retries" rev="${/software.amazon.awssdk/retries}" conf="compile"/>
+    <dependency org="software.amazon.awssdk" name="retries-spi" rev="${/software.amazon.awssdk/retries-spi}" conf="compile"/>
     <dependency org="software.amazon.awssdk" name="s3" rev="${/software.amazon.awssdk/s3}" conf="compile"/>
     <dependency org="software.amazon.awssdk" name="sdk-core" rev="${/software.amazon.awssdk/sdk-core}" conf="compile"/>
     <dependency org="software.amazon.awssdk" name="sts" rev="${/software.amazon.awssdk/sts}" conf="compile"/>
     <dependency org="software.amazon.awssdk" name="third-party-jackson-core" rev="${/software.amazon.awssdk/third-party-jackson-core}" conf="compile"/>
     <dependency org="software.amazon.awssdk" name="utils" rev="${/software.amazon.awssdk/utils}" conf="compile"/>
+    <dependency org="software.amazon.awssdk" name="utils-lite" rev="${/software.amazon.awssdk/utils-lite}" conf="compile"/>
+    <dependency org="software.amazon.eventstream" name="eventstream" rev="${/software.amazon.eventstream/eventstream}" conf="compile"/>
     <dependency org="software.amazon.ion" name="ion-java" rev="${/software.amazon.ion/ion-java}" conf="compile"/>
 
     <dependency org="com.adobe.testing" name="s3mock" rev="${/com.adobe.testing/s3mock}" conf="test"/>

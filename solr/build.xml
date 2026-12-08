@@ -332,6 +332,9 @@
         <exclude name="package/**"/>
       </additional-excludes>
       <additional-filters>
+        <!-- These AWS SDK modules share the S3 module's LICENSE and NOTICE. -->
+        <replaceregex pattern="^(checksums(-spi)?|crt-core|endpoints-spi|identity-spi|retries(-spi)?|utils-lite)$" replace="s3" />
+        <replaceregex pattern="^http-auth(-aws(-eventstream)?|-spi)?$" replace="s3" />
         <replaceregex pattern="jetty([^/]+)$" replace="jetty" flags="gi" />
         <!-- start.jar comes from jetty, .jar already stripped by checker defaults --> 
         <replaceregex pattern="^start$" replace="jetty" flags="gi" />
