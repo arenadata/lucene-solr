@@ -41,6 +41,11 @@ public class SolrIgnoredThreadsFilter implements ThreadFilter {
       return true;
     }
     
+    // The AWS SDK keeps one idle daemon per JVM to time out unread response streams.
+    if (t.isDaemon() && threadName.equals("response-input-stream-timeout-scheduler")) {
+      return true;
+    }
+
     // due to netty - will stop on it's own
     if (threadName.startsWith("globalEventExecutor")) {
       return true;

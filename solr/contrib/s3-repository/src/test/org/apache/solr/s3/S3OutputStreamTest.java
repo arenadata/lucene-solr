@@ -16,7 +16,6 @@
  */
 package org.apache.solr.s3;
 
-import com.adobe.testing.s3mock.junit4.S3MockRule;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.Charset;
@@ -34,12 +33,7 @@ public class S3OutputStreamTest extends SolrTestCaseJ4 {
   private static final String BUCKET = S3OutputStreamTest.class.getSimpleName();
 
   @ClassRule
-  public static final S3MockRule S3_MOCK_RULE =
-      S3MockRule.builder().silent().withInitialBuckets(BUCKET)
-          .withProperty("spring.autoconfigure.exclude", "org.springframework.boot.autoconfigure.solr.SolrAutoConfiguration")
-          .withProperty("spring.jmx.enabled", "false")
-          .withProperty("server.jetty.threads.idle-timeout", "3s")
-          .build();
+  public static final S3MockTestRule S3_MOCK_RULE = new S3MockTestRule(BUCKET, "3s");
 
   private S3Client s3;
 

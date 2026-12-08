@@ -17,7 +17,6 @@
 
 package org.apache.solr.s3;
 
-import com.adobe.testing.s3mock.junit4.S3MockRule;
 import java.lang.invoke.MethodHandles;
 import org.apache.lucene.util.LuceneTestCase;
 import org.apache.solr.cloud.api.collections.AbstractIncrementalBackupTest;
@@ -36,12 +35,7 @@ public class S3IncrementalBackupTest extends AbstractIncrementalBackupTest {
   private static final String BUCKET_NAME = S3IncrementalBackupTest.class.getSimpleName();
 
   @ClassRule
-  public static final S3MockRule S3_MOCK_RULE =
-      S3MockRule.builder().silent().withInitialBuckets(BUCKET_NAME)
-          .withProperty("spring.autoconfigure.exclude", "org.springframework.boot.autoconfigure.solr.SolrAutoConfiguration")
-          .withProperty("spring.jmx.enabled", "false")
-          .withProperty("server.jetty.threads.idle-timeout", "1s")
-          .build();
+  public static final S3MockTestRule S3_MOCK_RULE = new S3MockTestRule(BUCKET_NAME, "1s");
 
   public static final String SOLR_XML =
       "<solr>\n"
