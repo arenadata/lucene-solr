@@ -1,0 +1,107 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+name: Publish Maven packages
+
+on:
+  push:
+    tags: ['v*-*-*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing product release tag (for example, v8.11.4.4-4.5.0-0)
+        required: true
+        type: string
+
+concurrency:
+  group: publish-maven-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      packages: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Check release tag
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+-[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]]; then
+            echo "Expected a product release tag, got $RELEASE_TAG" >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || format('refs/tags/{0}', inputs.tag) }}
+          persist-credentials: false
+
+      - name: Match tag to the Lucene/Solr build version
+        run: |
+          base=$(sed -n 's/^version\.base=//p' lucene/version.properties)
+          suffix=$(sed -n 's/^version\.suffix=//p' lucene/version.properties)
+          if [[ "v$base.$suffix" != "$RELEASE_TAG" ]]; then
+            echo "Tag $RELEASE_TAG does not match version $base.$suffix" >&2
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'
+
+      - name: Build the Maven repository
+        env:
+          GITHUB_USERNAME: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ant ivy-bootstrap
+          repository="$RUNNER_TEMP/lucene-solr-maven"
+          exclude_cell=$(python3 - <<'PY'
+          from xml.etree import ElementTree
+
+          build = ElementTree.parse("solr/build.xml")
+          filesets = build.findall("./target[@name='create-package']/tar/tarfileset")
+          excluded = any("dist/solr-cell-*.jar" in node.get("excludes", "").split() for node in filesets)
+          print("true" if excluded else "false")
+          PY
+          )
+          if [[ "$exclude_cell" == true ]]; then
+            # Product distributions that exclude Tika omit the binary needed by solr-cell's Maven target.
+            cat > "$RUNNER_TEMP/package.xml" <<'XML'
+          <project default="package">
+            <target name="package">
+              <ant dir="${release.source}/lucene" target="generate-maven-artifacts"/>
+              <ant dir="${release.source}/solr" target="-unpack-solr-tgz"/>
+              <defaultexcludes add="**/contrib/extraction/build.xml"/>
+              <ant dir="${release.source}/solr" target="-dist-maven"/>
+            </target>
+          </project>
+          XML
+            ant -f "$RUNNER_TEMP/package.xml" -Drelease.source="$PWD" -Dmaven.dist.dir="$repository"
+          else
+            ant -Dmaven.dist.dir="$repository" generate-maven-artifacts
+          fi
+
+      - name: Publish to GitHub Packages
+        env:
+          GITHUB_USERNAME: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ant -Dmaven.dist.dir="$RUNNER_TEMP/lucene-solr-maven" stage-maven-artifacts-arenadata
