@@ -23,7 +23,7 @@ public class SSLConfigurationsFactory {
   static private SSLConfigurations currentConfigurations;
 
   /**
-   * Creates if necessary and returns singleton object of Configurations. Can be used for
+   * Creates if necessary, initializes and returns singleton object of Configurations. Can be used for
    * static accessor of application-wide instance.
    * @return Configurations object
    */
@@ -39,7 +39,9 @@ public class SSLConfigurationsFactory {
   }
 
   private static SSLConfigurations getInstance() {
-    return new SSLConfigurations(new SSLCredentialProviderFactory());
+    SSLConfigurations configurations = new SSLConfigurations(new SSLCredentialProviderFactory());
+    configurations.init();
+    return configurations;
   }
 
   @VisibleForTesting
