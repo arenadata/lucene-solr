@@ -17,8 +17,15 @@
 
 package org.apache.solr.util.configuration;
 
+import java.io.IOException;
 import java.lang.invoke.MethodHandles;
+import java.net.InetAddress;
+import java.net.Socket;
+import java.net.SocketException;
 import java.util.List;
+
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLSocketFactory;
 
 import org.apache.solr.common.StringUtils;
 import org.slf4j.Logger;
@@ -30,6 +37,47 @@ import org.slf4j.LoggerFactory;
 public class SSLConfigurations {
   public static final String DEFAULT_STORE_PASSWORD = "secret";
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
+
+  private static final SSLSocketFactory SSL_PENDING_SOCKET_FACTORY = new SSLSocketFactory() {
+    @Override
+    public String[] getDefaultCipherSuites() {
+      return new String[0];
+    }
+
+    @Override
+    public String[] getSupportedCipherSuites() {
+      return new String[0];
+    }
+
+    @Override
+    public Socket createSocket(Socket socket, String host, int port, boolean autoClose) throws IOException {
+      throw sslPending();
+    }
+
+    @Override
+    public Socket createSocket(String host, int port) throws IOException {
+      throw sslPending();
+    }
+
+    @Override
+    public Socket createSocket(String host, int port, InetAddress localHost, int localPort) throws IOException {
+      throw sslPending();
+    }
+
+    @Override
+    public Socket createSocket(InetAddress host, int port) throws IOException {
+      throw sslPending();
+    }
+
+    @Override
+    public Socket createSocket(InetAddress address, int port, InetAddress localAddress, int localPort) throws IOException {
+      throw sslPending();
+    }
+
+    private IOException sslPending() {
+      return new SocketException("SSL is unavailable until the keystore and truststore passwords are resolved");
+    }
+  };
 
   protected final List<SSLCredentialProvider> credentialProviders;
 
@@ -58,24 +106,50 @@ public class SSLConfigurations {
    * Initiates javax.net.ssl.* system properties from the proper sources.
    */
   public void init() {
+    boolean defaultSslContextDeferred = deferDefaultSslContext();
+    try {
+      String clientKeystorePassword = getClientKeyStorePassword();
+      String keystorePassword = getKeyStorePassword();
 
-    String clientKeystorePassword = getClientKeyStorePassword();
-    String keystorePassword = getKeyStorePassword();
+      String clientTruststorePassword = getClientTrustStorePassword();
+      String truststorePassword = getTrustStorePassword();
 
-    String clientTruststorePassword = getClientTrustStorePassword();
-    String truststorePassword = getTrustStorePassword();
-
-    if (isEmpty(System.getProperty(SysProps.SSL_CLIENT_KEY_STORE_PASSWORD))
-        && !(isEmpty(clientKeystorePassword) && isEmpty(keystorePassword))) {
-      log.info("Setting {}", SysProps.SSL_CLIENT_KEY_STORE_PASSWORD);
-      System.setProperty(SysProps.SSL_CLIENT_KEY_STORE_PASSWORD, clientKeystorePassword != null ? clientKeystorePassword : keystorePassword);
+      if (isEmpty(System.getProperty(SysProps.SSL_CLIENT_KEY_STORE_PASSWORD))
+          && !(isEmpty(clientKeystorePassword) && isEmpty(keystorePassword))) {
+        log.info("Setting {}", SysProps.SSL_CLIENT_KEY_STORE_PASSWORD);
+        System.setProperty(SysProps.SSL_CLIENT_KEY_STORE_PASSWORD, clientKeystorePassword != null ? clientKeystorePassword : keystorePassword);
+      }
+      if (isEmpty(System.getProperty(SysProps.SSL_CLIENT_TRUST_STORE_PASSWORD))
+          && !(isEmpty(clientTruststorePassword) && isEmpty(truststorePassword))) {
+        log.info("Setting {}", SysProps.SSL_CLIENT_TRUST_STORE_PASSWORD);
+        System.setProperty(SysProps.SSL_CLIENT_TRUST_STORE_PASSWORD, clientTruststorePassword != null ? clientTruststorePassword : truststorePassword);
+      }
+    } finally {
+      if (defaultSslContextDeferred) {
+        HttpsURLConnection.setDefaultSSLSocketFactory((SSLSocketFactory) SSLSocketFactory.getDefault());
+      }
     }
-    if (isEmpty(System.getProperty(SysProps.SSL_CLIENT_TRUST_STORE_PASSWORD))
-        && !(isEmpty(clientTruststorePassword) && isEmpty(truststorePassword))) {
-      log.info("Setting {}", SysProps.SSL_CLIENT_TRUST_STORE_PASSWORD);
-      System.setProperty(SysProps.SSL_CLIENT_TRUST_STORE_PASSWORD, clientTruststorePassword != null ? clientTruststorePassword : truststorePassword);
-    }
+  }
 
+  /**
+   * Credential providers may look passwords up over HTTPS, and creating an HttpsURLConnection builds the
+   * default SSLContext, which JSSE keeps, or the failure to build it, for the lifetime of the JVM. The
+   * replacement must not come from a new SSLContext either: one created with default trust managers reads
+   * the trust store before its password is known, and JSSE keeps that result as well.
+   *
+   * @return true if building of the default SSLContext has to be allowed again once the passwords are set
+   */
+  private static boolean deferDefaultSslContext() {
+    if (!(isPasswordPending("javax.net.ssl.keyStore", SysProps.SSL_CLIENT_KEY_STORE_PASSWORD)
+        || isPasswordPending("javax.net.ssl.trustStore", SysProps.SSL_CLIENT_TRUST_STORE_PASSWORD))) {
+      return false;
+    }
+    HttpsURLConnection.setDefaultSSLSocketFactory(SSL_PENDING_SOCKET_FACTORY);
+    return true;
+  }
+
+  private static boolean isPasswordPending(String storeProperty, String passwordProperty) {
+    return !isEmpty(System.getProperty(storeProperty)) && isEmpty(System.getProperty(passwordProperty));
   }
 
   /**
@@ -118,7 +192,7 @@ public class SSLConfigurations {
     return null;
   }
 
-  private boolean isEmpty(String str) {
+  private static boolean isEmpty(String str) {
     return StringUtils.isEmpty(str);
   }
 }

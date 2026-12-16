@@ -17,11 +17,30 @@
 
 package org.apache.solr.util.configuration;
 
+import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.security.KeyStore;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLServerSocket;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.TrustManagerFactory;
 
+import com.google.common.io.ByteStreams;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.lucene.util.TestRuleRestoreSystemProperties;
 import org.apache.solr.SolrTestCaseJ4;
@@ -50,6 +69,8 @@ public class SSLConfigurationsTest {
   public static final String TRUST_STORE_PASSWORD = SSLConfigurations.SysProps.SSL_TRUST_STORE_PASSWORD;
   public static final String CLIENT_KEY_STORE_PASSWORD = SSLConfigurations.SysProps.SSL_CLIENT_KEY_STORE_PASSWORD;
   public static final String CLIENT_TRUST_STORE_PASSWORD = SSLConfigurations.SysProps.SSL_CLIENT_TRUST_STORE_PASSWORD;
+  private static final String TEST_KEYSTORE_RESOURCE = "/SSLTestConfig.testing.keystore";
+  private static final String TEST_PASSWORD = "secret";
 
   @Rule
   public TestRule syspropRestore = new TestRuleRestoreSystemProperties(
@@ -250,6 +271,123 @@ public class SSLConfigurationsTest {
     assertThat(createSut().getKeyStorePassword(), is(SAMPLE_PW2));
     SSLConfigurations sut = getSutWithMockedHadoopCredentialProvider(KEY_STORE_PASSWORD, SAMPLE_PW3);
     assertThat(sut.getKeyStorePassword(), is(SAMPLE_PW3));
+  }
+
+  @Test
+  public void testPasswordLookupOverHttpsKeepsDefaultSslContextUsable() throws Exception {
+    for (String type : new String[] {"JKS", "PKCS12"}) {
+      Path keyStore = writeStore(type, true);
+      Path trustStore = writeStore(type, false);
+      Process process = new ProcessBuilder(
+          System.getProperty("java.home") + File.separator + "bin" + File.separator + "java",
+          "-classpath", System.getProperty("java.class.path"),
+          "-Dtest.ssl.password=" + TEST_PASSWORD,
+          PasswordLookupOverHttps.class.getName(), keyStore.toString(), trustStore.toString(), type)
+          .redirectErrorStream(true)
+          .start();
+      String output;
+      try (InputStream stdout = process.getInputStream()) {
+        output = new String(ByteStreams.toByteArray(stdout), StandardCharsets.UTF_8);
+      }
+      assertThat(type + " keystore, JVM output:\n" + output, process.waitFor(), is(0));
+    }
+  }
+
+  private static Path writeStore(String type, boolean keyStore) throws Exception {
+    char[] password = TEST_PASSWORD.toCharArray();
+    KeyStore source = KeyStore.getInstance("JKS");
+    try (InputStream in = SSLConfigurationsTest.class.getResourceAsStream(TEST_KEYSTORE_RESOURCE)) {
+      source.load(in, password);
+    }
+    KeyStore target = KeyStore.getInstance(type);
+    target.load(null, null);
+    for (String alias : Collections.list(source.aliases())) {
+      if (source.isKeyEntry(alias)) {
+        if (keyStore) {
+          target.setKeyEntry(alias, source.getKey(alias, password), password, source.getCertificateChain(alias));
+        } else {
+          target.setCertificateEntry(alias, source.getCertificateChain(alias)[0]);
+        }
+      }
+    }
+    Path file = Files.createTempFile("ssl-configurations-test", "." + type.toLowerCase(Locale.ROOT));
+    file.toFile().deleteOnExit();
+    try (OutputStream out = Files.newOutputStream(file)) {
+      target.store(out, password);
+    }
+    return file;
+  }
+
+  /**
+   * Runs in a fresh JVM, where the default SSLContext has not been built yet.
+   */
+  public static class PasswordLookupOverHttps {
+    public static void main(String[] args) throws Exception {
+      String keyStore = args[0];
+      String trustStore = args[1];
+      String type = args[2];
+      char[] password = TEST_PASSWORD.toCharArray();
+
+      System.setProperty("javax.net.ssl.keyStore", keyStore);
+      System.setProperty("javax.net.ssl.keyStoreType", type);
+      System.setProperty("javax.net.ssl.trustStore", trustStore);
+      System.setProperty("javax.net.ssl.trustStoreType", type);
+      System.setProperty(SSLCredentialProviderFactory.PROVIDER_CHAIN_KEY, "class://" + HttpsCredentialProvider.class.getName());
+
+      // jetty-ssl.xml reads the store passwords before SolrDispatchFilter initializes the client properties
+      if (!new String(password).equals(SSLConfigurationsFactory.current().getKeyStorePassword())) {
+        throw new AssertionError("keystore password was not resolved");
+      }
+      SSLConfigurationsFactory.current().init();
+
+      KeyStore keys = KeyStore.getInstance(type);
+      try (InputStream in = Files.newInputStream(Paths.get(keyStore))) {
+        keys.load(in, password);
+      }
+      KeyStore trust = KeyStore.getInstance(type);
+      try (InputStream in = Files.newInputStream(Paths.get(trustStore))) {
+        trust.load(in, password);
+      }
+      KeyManagerFactory keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+      keyManagers.init(keys, password);
+      TrustManagerFactory trustManagers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+      trustManagers.init(trust);
+      SSLContext serverContext = SSLContext.getInstance("TLS");
+      serverContext.init(keyManagers.getKeyManagers(), trustManagers.getTrustManagers(), null);
+
+      try (SSLServerSocket server = (SSLServerSocket) serverContext.getServerSocketFactory().createServerSocket(0)) {
+        server.setNeedClientAuth(true);
+        AtomicReference<Throwable> serverFailure = new AtomicReference<>();
+        Thread peer = new Thread(() -> {
+          try (SSLSocket socket = (SSLSocket) server.accept()) {
+            socket.startHandshake();
+          } catch (Throwable t) {
+            serverFailure.set(t);
+          }
+        });
+        peer.start();
+        try (SSLSocket client = (SSLSocket) SSLContext.getDefault().getSocketFactory().createSocket("localhost", server.getLocalPort())) {
+          client.startHandshake();
+        }
+        peer.join();
+        if (serverFailure.get() != null) {
+          throw new AssertionError("server side of the handshake failed", serverFailure.get());
+        }
+      }
+    }
+  }
+
+  public static class HttpsCredentialProvider implements SSLCredentialProvider {
+    @Override
+    public String getCredential(CredentialType type) {
+      // as in Hadoop's VaultHttpClient: the connection is opened before its own SSL socket factory is set
+      try {
+        new URL("https://127.0.0.1:1/").openConnection();
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+      return System.getProperty("test.ssl.password");
+    }
   }
 
   private SSLConfigurations getSutWithMockedHadoopCredentialProvider(String key, String pw) throws IOException {
