@@ -38,6 +38,7 @@
     <ibiblio name="sonatype-releases" root="https://oss.sonatype.org/content/repositories/releases" m2compatible="true" />
     <ibiblio name="releases.cloudera.com" root="https://repository.cloudera.com/artifactory/libs-release-local" m2compatible="true" />
     <chain name="arenadata" returnFirst="true">
+      <ibiblio name="arenadata-releases" root="https://maven.arenadata.io/arenadata/" m2compatible="true" />
       <ibiblio name="arenadata-zookeeper" root="https://maven.pkg.github.com/arenadata/zookeeper" m2compatible="true" />
       <ibiblio name="arenadata-curator" root="https://maven.pkg.github.com/arenadata/curator" m2compatible="true" />
       <ibiblio name="arenadata-hadoop" root="https://maven.pkg.github.com/arenadata/hadoop" m2compatible="true" />

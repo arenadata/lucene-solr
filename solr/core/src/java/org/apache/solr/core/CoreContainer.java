@@ -361,18 +361,7 @@ public class CoreContainer {
             cfg.getReplayUpdatesThreads(),
             new SolrNamedThreadFactory("replayUpdatesExecutor")));
 
-    this.allowPaths = new java.util.HashSet<>();
-    this.allowPaths.add(cfg.getSolrHome());
-    this.allowPaths.add(cfg.getCoreRootDirectory());
-    if (cfg.getSolrDataHome() != null) {
-      this.allowPaths.add(cfg.getSolrDataHome());
-    }
-    if (!cfg.getAllowPaths().isEmpty()) {
-      this.allowPaths.addAll(cfg.getAllowPaths());
-      if (log.isInfoEnabled()) {
-        log.info("Allowing use of paths: {}", cfg.getAllowPaths());
-      }
-    }
+    this.allowPaths = buildAllowPaths(cfg);
 
     Path userFilesPath = getUserFilesPath(); // TODO make configurable on cfg?
     try {
@@ -796,7 +785,7 @@ public class CoreContainer {
     metricManager.loadReporters(metricReporters, loader, this, null, null, SolrInfoBean.Group.jvm);
     metricManager.loadReporters(metricReporters, loader, this, null, null, SolrInfoBean.Group.jetty);
 
-    coreConfigService = ConfigSetService.createConfigSetService(cfg, loader, zkSys.zkController);
+    coreConfigService = ConfigSetService.createConfigSetService(cfg, loader, zkSys.zkController, allowPaths);
 
     containerProperties.putAll(cfg.getSolrProperties());
 
@@ -1309,6 +1298,8 @@ public class CoreContainer {
         log.warn(msg);
         throw new SolrException(ErrorCode.CONFLICT, msg);
       }
+      // CoreDescriptor reads instance properties during construction.
+      assertPathAllowed(instancePath);
       CoreDescriptor cd = new CoreDescriptor(coreName, instancePath, parameters, getContainerProperties(), getZkController());
 
       // Since the core descriptor is removed when a core is unloaded, it should never be anywhere when a core is created.
@@ -1318,8 +1309,6 @@ public class CoreContainer {
         throw new SolrException(ErrorCode.SERVER_ERROR, "Core with name '" + coreName + "' already exists.");
       }
 
-      // Validate paths are relative to known locations to avoid path traversal
-      assertPathAllowed(cd.getInstanceDir());
       assertPathAllowed(Paths.get(cd.getDataDir()));
 
       boolean preExisitingZkEntry = false;
@@ -1397,6 +1386,22 @@ public class CoreContainer {
    */
   public void assertPathAllowed(Path pathToAssert) throws SolrException {
     SolrPaths.assertPathAllowed(pathToAssert, allowPaths);
+  }
+
+  static Set<Path> buildAllowPaths(NodeConfig cfg) {
+    Set<Path> paths = new java.util.HashSet<>();
+    paths.add(cfg.getSolrHome());
+    paths.add(cfg.getCoreRootDirectory());
+    // An administrator may configure configsets outside of Solr home.
+    paths.add(cfg.getConfigSetBaseDirectory().toAbsolutePath().normalize());
+    if (cfg.getSolrDataHome() != null) {
+      paths.add(cfg.getSolrDataHome());
+    }
+    paths.addAll(cfg.getAllowPaths());
+    if (!cfg.getAllowPaths().isEmpty() && log.isInfoEnabled()) {
+      log.info("Allowing use of paths: {}", cfg.getAllowPaths());
+    }
+    return paths;
   }
 
   /**

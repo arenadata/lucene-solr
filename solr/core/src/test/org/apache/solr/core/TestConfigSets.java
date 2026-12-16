@@ -18,6 +18,7 @@ package org.apache.solr.core;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
@@ -25,6 +26,7 @@ import com.carrotsearch.randomizedtesting.rules.SystemPropertiesRestoreRule;
 import com.google.common.collect.ImmutableMap;
 import org.apache.commons.io.FileUtils;
 import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.common.SolrException;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.RuleChain;
@@ -66,6 +68,42 @@ public class TestConfigSets extends SolrTestCaseJ4 {
         = SolrXmlConfig.fromString(solrHome, "<solr><str name=\"configSetBaseDir\">/path/to/configsets</str></solr>");
     assertThat(absConfig.getConfigSetBaseDirectory().toAbsolutePath(), is(Paths.get("/path/to/configsets").toAbsolutePath()));
 
+  }
+
+  @Test
+  public void testInstancePathCheckedBeforeReadingProperties() throws IOException {
+    Path outside = createTempDir();
+    // An attempt to read this directory as a properties file would fail with an I/O error.
+    Files.createDirectories(outside.resolve(CoreDescriptor.DEFAULT_EXTERNAL_PROPERTIES_FILE));
+    CoreContainer container = setupContainer(TEST_PATH().resolve("configsets").toString());
+    try {
+      SolrException e = expectThrows(SolrException.class,
+          () -> container.create("blocked", outside, ImmutableMap.of(), false));
+      assertThat(e.getMessage(), containsString("solr.allowPaths"));
+    } finally {
+      container.shutdown();
+    }
+  }
+
+  @Test
+  public void testConfigSetPathCheckedBeforeDirectoryLookup() {
+    Path base = createTempDir();
+    Path outside = createTempDir();
+    CoreContainer container = setupContainer(base.toString());
+    try {
+      ConfigSetService.Standalone service = (ConfigSetService.Standalone) ConfigSetService.createConfigSetService(
+          container.getConfig(), container.getResourceLoader(), null, container.getAllowPaths());
+      for (Path dir : new Path[] {outside, outside.resolve("missing"), base.relativize(outside)}) {
+        CoreDescriptor cd = new CoreDescriptor("check", base, container, "configSet", dir.toString());
+        SolrException e = expectThrows(SolrException.class, () -> service.locateInstanceDir(cd));
+        assertThat(e.getMessage(), containsString("solr.allowPaths"));
+      }
+      container.getAllowPaths().add(outside);
+      CoreDescriptor cd = new CoreDescriptor("check", base, container, "configSet", outside.toString());
+      assertEquals(outside, service.locateInstanceDir(cd));
+    } finally {
+      container.shutdown();
+    }
   }
 
   @Test
