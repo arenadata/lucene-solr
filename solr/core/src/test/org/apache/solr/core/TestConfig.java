@@ -22,22 +22,28 @@ import java.util.LinkedHashMap;
 import java.util.Collections;
 import java.util.List;
 
+import com.carrotsearch.randomizedtesting.rules.SystemPropertiesRestoreRule;
 import org.apache.lucene.index.ConcurrentMergeScheduler;
 import org.apache.lucene.index.IndexWriterConfig;
 import org.apache.lucene.index.TieredMergePolicy;
 import org.apache.lucene.util.InfoStream;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.common.ConfigNode;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.handler.admin.ShowFileRequestHandler;
 import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.schema.IndexSchemaFactory;
 import org.apache.solr.search.CacheConfig;
 import org.apache.solr.update.SolrIndexConfig;
 import org.junit.Assert;
+import org.junit.Rule;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
 public class TestConfig extends SolrTestCaseJ4 {
+
+  @Rule
+  public final SystemPropertiesRestoreRule restoreProperties = new SystemPropertiesRestoreRule();
 
   @BeforeClass
   public static void beforeClass() throws Exception {
@@ -45,8 +51,37 @@ public class TestConfig extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testLibDisabledByDefault() throws IOException {
+    System.clearProperty(SolrConfig.LIB_ENABLED_SYSPROP);
+    try (SolrResourceLoader loader = new SolrResourceLoader(h.getCore().getResourceLoader().getInstancePath())) {
+      SolrConfig.readFromResourceLoader(loader, "solrconfig-test-misc.xml", true, null);
+      try (InputStream in = loader.openResource("empty-file-main-lib.txt")) {
+        assertNotNull(in);
+      }
+      expectThrows(IOException.class, () -> loader.openResource("empty-file-a1.txt").close());
+    }
+  }
+
+  @Test
+  public void testLibStillRequiresTrustedConfig() throws IOException {
+    System.setProperty(SolrConfig.LIB_ENABLED_SYSPROP, "true");
+    try (SolrResourceLoader loader = new SolrResourceLoader(h.getCore().getResourceLoader().getInstancePath())) {
+      SolrException e = expectThrows(SolrException.class,
+          () -> SolrConfig.readFromResourceLoader(loader, "solrconfig-test-misc.xml", false, null));
+      assertTrue(e.getCause().getMessage().contains("untrusted configsets"));
+    }
+  }
+
+  @Test
   public void testLib() throws IOException {
-    SolrResourceLoader loader = h.getCore().getResourceLoader();
+    System.setProperty(SolrConfig.LIB_ENABLED_SYSPROP, "true");
+    try (SolrResourceLoader loader = new SolrResourceLoader(h.getCore().getResourceLoader().getInstancePath())) {
+      SolrConfig.readFromResourceLoader(loader, "solrconfig-test-misc.xml", true, null);
+      assertLibResources(loader);
+    }
+  }
+
+  private void assertLibResources(SolrResourceLoader loader) throws IOException {
     InputStream data = null;
     String[] expectedFiles = new String[] { "empty-file-main-lib.txt",
             "empty-file-a1.txt",

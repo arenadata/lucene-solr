@@ -23,6 +23,8 @@ import java.lang.invoke.MethodHandles;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Collections;
+import java.util.Set;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
@@ -56,8 +58,13 @@ public abstract class ConfigSetService {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
   public static ConfigSetService createConfigSetService(NodeConfig nodeConfig, SolrResourceLoader loader, ZkController zkController) {
+    return createConfigSetService(nodeConfig, loader, zkController, CoreContainer.buildAllowPaths(nodeConfig));
+  }
+
+  static ConfigSetService createConfigSetService(NodeConfig nodeConfig, SolrResourceLoader loader,
+                                                  ZkController zkController, Set<Path> allowPaths) {
     if (zkController == null) {
-      return new Standalone(loader, nodeConfig.hasSchemaCache(), nodeConfig.getConfigSetBaseDirectory());
+      return new Standalone(loader, nodeConfig.hasSchemaCache(), nodeConfig.getConfigSetBaseDirectory(), allowPaths);
     } else {
       return new CloudConfigSetService(loader, nodeConfig.hasSchemaCache(), zkController);
     }
@@ -223,10 +230,16 @@ public abstract class ConfigSetService {
   public static class Standalone extends ConfigSetService {
 
     private final Path configSetBase;
+    private final Set<Path> allowPaths;
 
     public Standalone(SolrResourceLoader loader, boolean shareSchema, Path configSetBase) {
+      this(loader, shareSchema, configSetBase, Collections.singleton(configSetBase.toAbsolutePath().normalize()));
+    }
+
+    private Standalone(SolrResourceLoader loader, boolean shareSchema, Path configSetBase, Set<Path> allowPaths) {
       super(loader, shareSchema);
       this.configSetBase = configSetBase;
+      this.allowPaths = allowPaths;
     }
 
     @Override
@@ -244,7 +257,8 @@ public abstract class ConfigSetService {
       String configSet = cd.getConfigSet();
       if (configSet == null)
         return cd.getInstanceDir();
-      Path configSetDirectory = configSetBase.resolve(configSet);
+      Path configSetDirectory = configSetBase.resolve(configSet).toAbsolutePath().normalize();
+      SolrPaths.assertPathAllowed(configSetDirectory, allowPaths);
       if (!Files.isDirectory(configSetDirectory))
         throw new SolrException(SolrException.ErrorCode.SERVER_ERROR,
             "Could not load configuration from directory " + configSetDirectory);

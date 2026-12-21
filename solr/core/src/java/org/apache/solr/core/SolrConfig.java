@@ -110,6 +110,7 @@ public class SolrConfig implements MapSerializable {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
   public static final String DEFAULT_CONF_FILE = "solrconfig.xml";
+  public static final String LIB_ENABLED_SYSPROP = "solr.config.lib.enabled";
   private final String resourceName;
 
   private int znodeVersion;
@@ -852,38 +853,47 @@ public class SolrConfig implements MapSerializable {
             + " after enabling authentication and authorization.");
       }
 
-      for (int i = 0; i < nodes.size(); i++) {
-        ConfigNode node = nodes.get(i);
-        String baseDir = node.attr("dir");
-        String path = node.attr(PATH);
-        if (null != baseDir) {
-          // :TODO: add support for a simpler 'glob' mutually exclusive of regex
-          Path dir = instancePath.resolve(baseDir);
-          String regex = node.attr("regex");
-          try {
-            if (regex == null)
-              urls.addAll(SolrResourceLoader.getURLs(dir));
-            else
-              urls.addAll(SolrResourceLoader.getFilteredURLs(dir, regex));
-          } catch (IOException e) {
-            log.warn("Couldn't add files from {} filtered by {} to classpath: {}", dir, regex, e);
-          }
-        } else if (null != path) {
-          final Path dir = instancePath.resolve(path);
-          try {
-            urls.add(dir.toUri().toURL());
-          } catch (MalformedURLException e) {
-            log.warn("Couldn't add file {} to classpath: {}", dir, e);
-          }
-        } else {
-          throw new RuntimeException("lib: missing mandatory attributes: 'dir' or 'path'");
-        }
+      if (Boolean.getBoolean(LIB_ENABLED_SYSPROP)) {
+        addLibDirectives(nodes, instancePath, urls);
+      } else {
+        log.warn("Ignoring <lib> directives because {} is disabled. Install required plugins on the node.",
+            LIB_ENABLED_SYSPROP);
       }
     }
 
     if (!urls.isEmpty()) {
       loader.addToClassLoader(urls);
       loader.reloadLuceneSPI();
+    }
+  }
+
+  private static void addLibDirectives(List<ConfigNode> nodes, Path instancePath, List<URL> urls) {
+    for (int i = 0; i < nodes.size(); i++) {
+      ConfigNode node = nodes.get(i);
+      String baseDir = node.attr("dir");
+      String path = node.attr(PATH);
+      if (null != baseDir) {
+        // :TODO: add support for a simpler 'glob' mutually exclusive of regex
+        Path dir = instancePath.resolve(baseDir);
+        String regex = node.attr("regex");
+        try {
+          if (regex == null)
+            urls.addAll(SolrResourceLoader.getURLs(dir));
+          else
+            urls.addAll(SolrResourceLoader.getFilteredURLs(dir, regex));
+        } catch (IOException e) {
+          log.warn("Couldn't add files from {} filtered by {} to classpath: {}", dir, regex, e);
+        }
+      } else if (null != path) {
+        final Path dir = instancePath.resolve(path);
+        try {
+          urls.add(dir.toUri().toURL());
+        } catch (MalformedURLException e) {
+          log.warn("Couldn't add file {} to classpath: {}", dir, e);
+        }
+      } else {
+        throw new RuntimeException("lib: missing mandatory attributes: 'dir' or 'path'");
+      }
     }
   }
 
